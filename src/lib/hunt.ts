@@ -12,8 +12,9 @@ export type Spot =
 export interface HuntEntry {
   species: Species
   form: Form
-  /** number in the dex being hunted */
+  /** number in `dexOf`: the dex being hunted, or for "all" the first dex it's in (Paldea, Kitakami, Blueberry) */
   dexNo: number
+  dexOf: DexId
   bst: number
   /** highest BST it can reach by evolving in the base game (itself if final) */
   topBst: number
@@ -42,8 +43,12 @@ export interface FormWay {
 /** Forms worth listing: not battle-only, and (without the DLC) not a DLC regional form. */
 export const variantForms = (s: Species, dlc = false) => s.forms.filter((f) => !f.battleOnly && (dlc || !isDlcForm(s, f)))
 
+/** One dex, or "all" three as one list (each Pokémon once). */
+export type HuntDex = DexId | 'all'
+export const DEX_ORDER: DexId[] = ['paldea', 'kitakami', 'blueberry']
+
 /** Which dex to hunt, and whether the DLC regions (Kitakami, Blueberry Academy) can be reached. */
-export interface HuntOptions { dex: DexId; dlc: boolean }
+export interface HuntOptions { dex: HuntDex; dlc: boolean }
 const BASE_GAME: HuntOptions = { dex: 'paldea', dlc: false }
 
 /** Ways to register a Paldea dex entry that has no wild spawn or fixed spot in Scarlet. */
@@ -94,13 +99,16 @@ const bestPct = (sp: Spot, time: number | null) => (sp.kind === 'wild' ? (time =
  */
 export function buildHunt(db: Db, enc: Record<string, Encounters>, opts: HuntOptions = BASE_GAME): HuntEntry[] {
   const { dex, dlc } = opts
+  // the dex a Pokémon is listed (and numbered) under, or undefined when it isn't in the list
+  const homeOf = (s: Species): DexId | undefined => (dex === 'all' ? DEX_ORDER.find((d) => s.dex[d] != null) : s.dex[dex] != null ? dex : undefined)
   const reach = (r: DexId) => dlc || r === 'paldea'
   const formOk = (s: Species, f: Form) => dlc || !isDlcForm(s, f)
   const out: HuntEntry[] = []
   const spotsByForm = new Map<string, Map<string, Spot[]>>()
   for (const [slug, e] of Object.entries(enc)) {
     const s = db.bySlug.get(slug)
-    if (!s || s.dex[dex] == null) continue
+    const home = s && homeOf(s)
+    if (!s || !home) continue
     const byForm = new Map<string, Spot[]>()
     spotsByForm.set(slug, byForm)
     const add = (f: Form, sp: Spot) => { if (formOk(s, f)) byForm.set(f.slug, [...(byForm.get(f.slug) ?? []), sp]) }
@@ -110,21 +118,23 @@ export function buildHunt(db: Db, enc: Record<string, Encounters>, opts: HuntOpt
     // One entry per species (any form registers the dex entry), with every form's spots.
     for (const spots of byForm.values()) spots.sort((a, b) => bestPct(b, null) - bestPct(a, null))
     const spots = [...byForm.values()].flat().sort((a, b) => bestPct(b, null) - bestPct(a, null))
-    const form = byForm.has(s.dexForm[dex] ?? '') ? s.forms.find((f) => f.slug === s.dexForm[dex])! : s.forms.find((f) => byForm.has(f.slug))!
+    const form = byForm.has(s.dexForm[home] ?? '') ? s.forms.find((f) => f.slug === s.dexForm[home])! : s.forms.find((f) => byForm.has(f.slug))!
     const conds = spots.map(spotCondition)
     const shared = conds.every((c) => c) ? [...new Set(conds)] : []
     const times = [0, 1, 2, 3].map((t) => spots.some((sp) => sp.kind === 'fixed' || sp.w.p[t] > 0))
     const top = topEvolution(db, s, dlc)
-    out.push({ species: s, form, dexNo: s.dex[dex]!, bst: bst(form), topBst: top ? bst(mainForm(top)) : bst(form), topName: top?.name ?? null, final: isFinal(db, s, !dlc), spots, conditions: shared, times })
+    out.push({ species: s, form, dexNo: s.dex[home]!, dexOf: home, bst: bst(form), topBst: top ? bst(mainForm(top)) : bst(form), topName: top?.name ?? null, final: isFinal(db, s, !dlc), spots, conditions: shared, times })
   }
   const covered = new Set(out.map((h) => h.species.slug))
   const ANY_TIME = [true, true, true, true]
   const push = (s: Species, form: Form, via: Via) => {
     const top = topEvolution(db, s, dlc)
-    out.push({ species: s, form, dexNo: s.dex[dex]!, bst: bst(form), topBst: top ? bst(mainForm(top)) : bst(form), topName: top?.name ?? null, final: isFinal(db, s, !dlc), spots: [], conditions: [], times: ANY_TIME, via })
+    const home = homeOf(s)!
+    out.push({ species: s, form, dexNo: s.dex[home]!, dexOf: home, bst: bst(form), topBst: top ? bst(mainForm(top)) : bst(form), topName: top?.name ?? null, final: isFinal(db, s, !dlc), spots: [], conditions: [], times: ANY_TIME, via })
   }
   for (const s of db.species) {
-    if (s.dex[dex] == null) continue
+    const home = homeOf(s)
+    if (!home) continue
     // A dex entry needs only one form, so a Violet-only form of a species you can already catch
     // (Aqua Breed Tauros) isn't listed.
     if (covered.has(s.slug)) continue
@@ -135,7 +145,7 @@ export function buildHunt(db: Db, enc: Record<string, Encounters>, opts: HuntOpt
       if (trade && (dlc || !trade.entry.dlc)) { push(s, form, { kind: 'trade', ...trade }); covered.add(s.slug) }
     }
     if (covered.has(s.slug)) continue
-    const form = s.forms.find((f) => f.slug === s.dexForm[dex]) ?? mainForm(s)
+    const form = s.forms.find((f) => f.slug === s.dexForm[home]) ?? mainForm(s)
     if (EVENT_ONLY[s.slug]) {
       push(s, form, { kind: 'special', gift: false, group: 'Event or Pokémon HOME only', loc: 'not in the game world', steps: [EVENT_ONLY[s.slug]], codes: [] })
       continue
@@ -212,6 +222,6 @@ export function sortValue(h: HuntEntry, key: SortKey, time: number | null): numb
   if (key === 'bst') return h.bst
   if (key === 'top') return h.topBst
   if (key === 'odds') return h.spots.length ? Math.max(...h.spots.map((sp) => bestPct(sp, time))) : -2 - METHOD_ORDER.indexOf(methodOf(h))
-  if (key === 'dex') return -h.dexNo
+  if (key === 'dex') return -(DEX_ORDER.indexOf(h.dexOf) * 1000 + h.dexNo)
   return h.form.stats[STAT_INDEX[key]!]
 }

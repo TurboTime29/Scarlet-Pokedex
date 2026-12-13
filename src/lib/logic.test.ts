@@ -344,6 +344,19 @@ describe('hunt list with the DLC', () => {
     expect(base.flatMap(where).every((r) => r === 'paldea')).toBe(true)
     expect(buildHunt(db, enc, { dex: 'paldea', dlc: true }).flatMap(where).some((r) => r !== 'paldea')).toBe(true)
   })
+  it('"all" lists every Pokémon of the three dexes once, numbered by the first dex it is in', () => {
+    const all = buildHunt(db, enc, { dex: 'all', dlc: true })
+    const union = new Set([...db.dexes.paldea, ...db.dexes.kitakami, ...db.dexes.blueberry])
+    expect(all).toHaveLength(union.size)
+    expect(new Set(all.map((h) => h.species.slug)).size).toBe(union.size)
+    const wooper = all.find((h) => h.species.slug === 'wooper')!
+    expect([wooper.dexOf, wooper.dexNo, wooper.form.slug]).toEqual(['paldea', 53, 'wooper-paldea'])
+    expect(all.find((h) => h.species.slug === 'okidogi')?.dexOf).toBe('kitakami')
+    expect(all.find((h) => h.species.slug === 'terapagos')?.dexOf).toBe('blueberry')
+    const sorted = [...all].sort((a, b) => sortValue(b, 'dex', null) - sortValue(a, 'dex', null))
+    expect(sorted.map((h) => h.dexOf).filter((d, i, xs) => d !== xs[i - 1])).toEqual(['paldea', 'kitakami', 'blueberry'])
+    expect(sorted[0].species.slug).toBe('sprigatito')
+  })
   it('lists the event-only Paradox Pokémon as special, not missing', () => {
     const bb = buildHunt(db, enc, { dex: 'blueberry', dlc: true })
     expect(bb.find((h) => h.species.slug === 'walking-wake')?.via).toMatchObject({ kind: 'special', group: 'Event or Pokémon HOME only' })
