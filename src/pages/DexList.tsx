@@ -32,9 +32,9 @@ export default function DexList({ db }: { db: Db }) {
   const enc = useEncounters()
   const howToGet = useMemo(() => {
     const m = new Map<string, Via>()
-    if (enc && dex === 'paldea') for (const h of buildHunt(db, enc)) if (h.via) m.set(h.species.slug, h.via)
+    if (enc) for (const h of buildHunt(db, enc, { dex, dlc })) if (h.via) m.set(h.species.slug, h.via)
     return m
-  }, [enc, db, dex])
+  }, [enc, db, dex, dlc])
 
   const inDex = useMemo(() => db.dexes[dex].map((slug) => db.bySlug.get(slug)!).filter(Boolean), [db, dex])
   const shown = useMemo(() => {
@@ -108,7 +108,7 @@ export default function DexList({ db }: { db: Db }) {
       </p>
 
       <ul className="card divide-y overflow-hidden" style={{ borderColor: 'var(--ring)' }}>
-        {shown.map((s) => <Row key={s.slug} s={s} dex={dex} shiny={shiny} via={howToGet.get(s.slug)} />)}
+        {shown.map((s) => <Row key={s.slug} s={s} dex={dex} dlc={dlc} shiny={shiny} via={howToGet.get(s.slug)} />)}
       </ul>
 
       {!shown.length && (
@@ -128,9 +128,9 @@ export default function DexList({ db }: { db: Db }) {
   )
 }
 
-function Row({ s, dex, shiny, via }: { s: Species; dex: DexId; shiny: boolean; via?: Via }) {
+function Row({ s, dex, dlc, shiny, via }: { s: Species; dex: DexId; dlc: boolean; shiny: boolean; via?: Via }) {
   const f = dexForm(s, dex)
-  const forms = dex === 'paldea' ? variantForms(s).length : 0
+  const forms = variantForms(s, dlc).length
   return (
     <li className="dex-row flex items-center pr-1.5" style={{ borderColor: 'var(--ring)' }}>
       <Link to={`/p/${s.slug}${f.default ? '' : `/${f.slug}`}`} className="flex min-w-0 flex-1 items-center gap-3 py-1.5 pl-3 active:bg-black/5">

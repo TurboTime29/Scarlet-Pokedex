@@ -2,11 +2,11 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { create } from 'zustand'
 import { formLabel, pad, placeKey, thumb, useEncounters } from '../data/db'
-import type { Db, Species } from '../data/types'
+import { DEXES, type Db, type DexId, type Species } from '../data/types'
 import { METHOD_ORDER, buildHunt, methodOf, sortValue, spotCondition, type FormWay, type HuntEntry, type Method, type SortKey, type Spot, type Via } from '../lib/hunt'
 import { TYPES, typeName } from '../lib/types'
 import { usePrefs } from '../store/prefs'
-import { CaughtToggle, Img, TargetStar, Types } from '../components/ui'
+import { CaughtToggle, DlcBadge, Img, TargetStar, Types } from '../components/ui'
 import { TIME_ICON, TIME_LABEL, noteIcon, rarity } from '../components/Encounters'
 import { CodeChip, TradeLine, monName } from '../components/LinkCodes'
 import { METHOD, MethodTag } from '../components/MethodTag'
@@ -22,7 +22,7 @@ const SORTS: { id: SortKey; label: string; short: string }[] = [
   { id: 'def', label: 'Defense', short: 'Def' },
   { id: 'spd', label: 'Sp. Def', short: 'SpD' },
   { id: 'odds', label: 'Easiest to find', short: 'Odds' },
-  { id: 'dex', label: 'Paldea dex number', short: '#' },
+  { id: 'dex', label: 'Dex number', short: '#' },
 ]
 
 // Hunt settings survive leaving the tab (not saved across app restarts on purpose: it's a session tool).
@@ -42,12 +42,15 @@ export function FindTabs({ active }: { active: 'hunt' | 'map' }) {
 
 export default function HuntPage({ db }: { db: Db }) {
   const enc = useEncounters()
-  const { caught, shiny, wanted } = usePrefs()
+  const { caught, shiny, wanted, dlc, dex: savedDex, setDex } = usePrefs()
+  // same dex as the Pokédex tab; without the DLC only Paldea exists
+  const dex: DexId = dlc ? savedDex : 'paldea'
+  const dexInfo = DEXES.find((d) => d.id === dex)!
   const wantedSet = useMemo(() => new Set(wanted), [wanted])
   const st = useHunt()
   const set = useHunt.setState
   const caughtSet = useMemo(() => new Set(caught), [caught])
-  const all = useMemo(() => (enc ? buildHunt(db, enc) : []), [db, enc])
+  const all = useMemo(() => (enc ? buildHunt(db, enc, { dex, dlc }) : []), [db, enc, dex, dlc])
 
   // everything but the method filter, so the method counts match what each one would show
   const filtered = useMemo(() => {
@@ -69,8 +72,8 @@ export default function HuntPage({ db }: { db: Db }) {
     return n
   }, [filtered])
   const shownSpecies = useMemo(() => new Set(list.map((h) => h.species.slug)).size, [list])
-  const paldea = db.dexes.paldea
-  const registered = useMemo(() => paldea.filter((s) => caughtSet.has(s)).length, [paldea, caughtSet])
+  const inDex = db.dexes[dex]
+  const registered = useMemo(() => inDex.filter((s) => caughtSet.has(s)).length, [inDex, caughtSet])
 
   if (!enc) return <p className="py-16 text-center text-sm muted">Loading spawns…</p>
   const sort = SORTS.find((s) => s.id === st.sort)!
@@ -78,6 +81,15 @@ export default function HuntPage({ db }: { db: Db }) {
   return (
     <div className="space-y-3">
       <FindTabs active="hunt" />
+      {dlc && (
+        <div className="seg" role="tablist" aria-label="Pokédex to hunt">
+          {DEXES.map((d) => (
+            <button key={d.id} role="tab" aria-selected={dex === d.id} onClick={() => setDex(d.id)}>
+              {d.short}<span className="ml-1 font-normal opacity-70">{db.dexes[d.id].filter((s) => caughtSet.has(s)).length}/{db.dexes[d.id].length}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="sticky top-[calc(52px+env(safe-area-inset-top))] z-10 -mx-4 space-y-2 px-4 pb-2 pt-1" style={{ background: 'var(--bg)' }}>
         <div className="flex gap-2">
           <label className="relative min-w-0 flex-1">
@@ -110,13 +122,13 @@ export default function HuntPage({ db }: { db: Db }) {
 
       <section className="card p-3">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-base font-bold">📕 Paldea Pokédex</h2>
-          <span className="text-sm tabular-nums"><b className="text-lg font-black">{registered}</b><span className="muted"> / {paldea.length}</span></span>
+          <h2 className="font-display text-base font-bold">📕 {dexInfo.short} Pokédex</h2>
+          <span className="text-sm tabular-nums"><b className="text-lg font-black">{registered}</b><span className="muted"> / {inDex.length}</span></span>
         </div>
-        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="progressbar" aria-valuemin={0} aria-valuemax={paldea.length} aria-valuenow={registered} aria-label="Paldea Pokédex caught">
-          <div className="h-full rounded-full bg-scarlet-600 transition-[width]" style={{ width: `${(registered / paldea.length) * 100}%` }} />
+        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="progressbar" aria-valuemin={0} aria-valuemax={inDex.length} aria-valuenow={registered} aria-label={`${dexInfo.short} Pokédex caught`}>
+          <div className="h-full rounded-full bg-scarlet-600 transition-[width]" style={{ width: `${(registered / inDex.length) * 100}%` }} />
         </div>
-        <p className="mt-1.5 text-xs muted">{registered === paldea.length ? 'Complete — every Paldea entry caught! 🎉' : `${paldea.length - registered} to go. Tap a way to get them to filter:`}</p>
+        <p className="mt-1.5 text-xs muted">{registered === inDex.length ? `Complete — every ${dexInfo.short} entry caught! 🎉` : `${inDex.length - registered} to go. Tap a way to get them to filter:`}</p>
         <div className="mt-1.5 grid grid-cols-4 gap-1.5">
           {METHOD_ORDER.map((m) => (
             <button key={m} className="chip flex-col !gap-0 !rounded-xl !py-1.5" aria-pressed={st.how === m} onClick={() => set({ how: st.how === m ? null : m })}>
@@ -129,7 +141,7 @@ export default function HuntPage({ db }: { db: Db }) {
 
       <p className="text-xs muted">
         <b style={{ color: 'var(--text)' }}>{shownSpecies}</b> Pokémon{st.how ? ` (${METHOD[st.how].label.toLowerCase()})` : ''}{st.time != null ? ` ${st.time === 3 ? 'at night' : `in the ${TIME_LABEL[st.time].toLowerCase()}`}` : ''}, sorted by {sort.id === 'odds' || sort.id === 'dex' ? sort.label.toLowerCase() : sort.label}.
-        {' '}Every Paldea dex entry with the easiest way to get it in Scarlet’s base game: catch it, evolve it, trade for Violet-only ones on a link code, or a gift / one-time encounter.
+        {' '}Every {dexInfo.short} dex entry with the easiest way to get it in Scarlet{dlc ? ' (with the DLC: Paldea, Kitakami and Blueberry Academy)' : '’s base game'}: catch it, evolve it, trade for Violet-only ones on a link code, or a gift / one-time encounter.
         {' '}<Link to="/trades" className="font-semibold text-scarlet-600 underline">All link codes</Link>
       </p>
 
@@ -144,6 +156,9 @@ export default function HuntPage({ db }: { db: Db }) {
     </div>
   )
 }
+
+/** A spot in Kitakami or Blueberry Academy (only listed with the DLC on). */
+const dlcSpot = (sp: Spot) => (sp.kind === 'wild' ? sp.w.r : sp.x.r) !== 'paldea'
 
 function placeOf(sp: Spot): string {
   const loc = sp.kind === 'wild' ? sp.w.loc : sp.x.loc
@@ -167,7 +182,7 @@ function HuntRow({ db, h, sortKey, sortShort, time, shiny }: { db: Db; h: HuntEn
      <div className="flex items-stretch gap-2">
       <Link to={`/p/${s.slug}${f.default ? '' : `/${f.slug}`}`} className="flex min-w-0 flex-1 gap-2">
         <span className="flex w-12 shrink-0 flex-col items-center">
-          <span className="text-[10px] font-bold tabular-nums muted" title="Paldea dex number">#{pad(s.dex.paldea!)}</span>
+          <span className="text-[10px] font-bold tabular-nums muted" title="Dex number">#{pad(h.dexNo)}</span>
           <Img src={thumb(f, shiny)} alt="" size={48} className="h-12 w-12 object-contain" />
         </span>
         <span className="min-w-0 flex-1">
@@ -182,7 +197,7 @@ function HuntRow({ db, h, sortKey, sortShort, time, shiny }: { db: Db; h: HuntEn
           {best && (
             <span className="mt-1 block text-[11px] leading-snug">
               <span aria-hidden>{best.kind === 'wild' ? '📍' : '📌'}</span>{' '}
-              <span className="font-semibold">{placeOf(best)}</span>
+              <span className="font-semibold">{placeOf(best)}</span>{dlcSpot(best) && <> <DlcBadge title="Kitakami / Blueberry Academy" /></>}
               <span className="muted">
                 {best.kind === 'wild' ? ` · ${best.w.b} · Lv ${best.w.lv}` : ` · ${best.x.where === 'Fixed' ? 'fixed spot' : best.x.where} · Lv ${best.x.lv}`}
               </span>
@@ -243,7 +258,7 @@ function FormsPanel({ db, s, forms, shiny, time }: { db: Db; s: Species; forms: 
                   </span>
                   {best && (
                     <span className="block">
-                      <span aria-hidden>{best.kind === 'wild' ? '📍' : '📌'}</span> <span className="font-semibold">{placeOf(best)}</span>
+                      <span aria-hidden>{best.kind === 'wild' ? '📍' : '📌'}</span> <span className="font-semibold">{placeOf(best)}</span>{dlcSpot(best) && <> <DlcBadge title="Kitakami / Blueberry Academy" /></>}
                       <span className="muted">{best.kind === 'wild' ? ` · ${best.w.b} · Lv ${best.w.lv}` : ` · ${best.x.where === 'Fixed' ? 'fixed spot' : best.x.where} · Lv ${best.x.lv}`}{pct != null ? ` · ${pct}%` : ''}{spots.length > 1 ? ` · +${spots.length - 1} more` : ''}</span>
                     </span>
                   )}
