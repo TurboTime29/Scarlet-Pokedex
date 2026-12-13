@@ -28,6 +28,8 @@ export interface ProgressDoc {
 interface Prefs extends Omit<ProgressDoc, 'version'> {
   shiny: boolean
   dex: DexId
+  /** Hunt tab shows all three dexes as one list (with the DLC); the Pokédex tab keeps `dex` */
+  huntAll: boolean
   filter: CaughtFilter
   /** species slugs marked as caught (derived from marks) */
   caught: string[]
@@ -38,6 +40,7 @@ interface Prefs extends Omit<ProgressDoc, 'version'> {
   setDlc: (v: boolean) => void
   setShiny: (v: boolean) => void
   setDex: (d: DexId) => void
+  setHuntAll: (v: boolean) => void
   setFilter: (f: CaughtFilter) => void
   toggleCaught: (species: string) => void
   /** returns false when the team is full */
@@ -65,6 +68,7 @@ export const usePrefs = create<Prefs>()(
       return {
         shiny: false,
         dex: 'paldea',
+        huntAll: false,
         filter: 'all',
         marks: {},
         caught: [],
@@ -85,6 +89,7 @@ export const usePrefs = create<Prefs>()(
         setDlc: (dlc) => set((s) => ({ dlc, dlcAt: now(), updatedAt: now(), dex: dlc ? s.dex : 'paldea' })),
         setShiny: (shiny) => set({ shiny }),
         setDex: (dex) => set({ dex }),
+        setHuntAll: (huntAll) => set({ huntAll }),
         setFilter: (filter) => set({ filter }),
         toggleCaught: (sp) => {
           const { marks } = get()
@@ -128,7 +133,7 @@ export const usePrefs = create<Prefs>()(
       name: 'scarlet-dex',
       version: 2,
       partialize: (s) => ({
-        shiny: s.shiny, dex: s.dex, filter: s.filter,
+        shiny: s.shiny, dex: s.dex, huntAll: s.huntAll, filter: s.filter,
         marks: s.marks, team: s.team, teamAt: s.teamAt, boosts: s.boosts, boostsAt: s.boostsAt, dlc: s.dlc, dlcAt: s.dlcAt, targets: s.targets, updatedAt: s.updatedAt,
       }),
       // v1 stored a plain caught list: give those marks an old timestamp so any cloud change wins over them

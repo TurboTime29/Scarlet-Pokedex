@@ -2,8 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { create } from 'zustand'
 import { formLabel, pad, placeKey, thumb, useEncounters } from '../data/db'
-import { DEXES, type Db, type DexId, type Species } from '../data/types'
-import { METHOD_ORDER, buildHunt, methodOf, sortValue, spotCondition, type FormWay, type HuntEntry, type Method, type SortKey, type Spot, type Via } from '../lib/hunt'
+import { DEXES, type Db, type Species } from '../data/types'
+import { DEX_ORDER, METHOD_ORDER, buildHunt, methodOf, sortValue, spotCondition, type FormWay, type HuntDex, type HuntEntry, type Method, type SortKey, type Spot, type Via } from '../lib/hunt'
 import { TYPES, typeName } from '../lib/types'
 import { usePrefs } from '../store/prefs'
 import { CaughtToggle, DlcBadge, Img, TargetStar, Types } from '../components/ui'
@@ -42,10 +42,10 @@ export function FindTabs({ active }: { active: 'hunt' | 'map' }) {
 
 export default function HuntPage({ db }: { db: Db }) {
   const enc = useEncounters()
-  const { caught, shiny, wanted, dlc, dex: savedDex, setDex } = usePrefs()
-  // same dex as the Pokédex tab; without the DLC only Paldea exists
-  const dex: DexId = dlc ? savedDex : 'paldea'
-  const dexInfo = DEXES.find((d) => d.id === dex)!
+  const { caught, shiny, wanted, dlc, dex: savedDex, setDex, huntAll, setHuntAll } = usePrefs()
+  // same dex as the Pokédex tab, or all three as one list; without the DLC only Paldea exists
+  const dex: HuntDex = !dlc ? 'paldea' : huntAll ? 'all' : savedDex
+  const dexName = dex === 'all' ? 'All' : DEXES.find((d) => d.id === dex)!.short
   const wantedSet = useMemo(() => new Set(wanted), [wanted])
   const st = useHunt()
   const set = useHunt.setState
@@ -72,7 +72,9 @@ export default function HuntPage({ db }: { db: Db }) {
     return n
   }, [filtered])
   const shownSpecies = useMemo(() => new Set(list.map((h) => h.species.slug)).size, [list])
-  const inDex = db.dexes[dex]
+  // every Pokémon in the three dexes once (they overlap)
+  const allSlugs = useMemo(() => [...new Set(DEX_ORDER.flatMap((d) => db.dexes[d]))], [db])
+  const inDex = dex === 'all' ? allSlugs : db.dexes[dex]
   const registered = useMemo(() => inDex.filter((s) => caughtSet.has(s)).length, [inDex, caughtSet])
 
   if (!enc) return <p className="py-16 text-center text-sm muted">Loading spawns…</p>
@@ -83,8 +85,11 @@ export default function HuntPage({ db }: { db: Db }) {
       <FindTabs active="hunt" />
       {dlc && (
         <div className="seg" role="tablist" aria-label="Pokédex to hunt">
+          <button role="tab" aria-selected={dex === 'all'} onClick={() => setHuntAll(true)}>
+            All<span className="ml-1 font-normal opacity-70">{allSlugs.filter((s) => caughtSet.has(s)).length}/{allSlugs.length}</span>
+          </button>
           {DEXES.map((d) => (
-            <button key={d.id} role="tab" aria-selected={dex === d.id} onClick={() => setDex(d.id)}>
+            <button key={d.id} role="tab" aria-selected={dex === d.id} onClick={() => { setDex(d.id); setHuntAll(false) }}>
               {d.short}<span className="ml-1 font-normal opacity-70">{db.dexes[d.id].filter((s) => caughtSet.has(s)).length}/{db.dexes[d.id].length}</span>
             </button>
           ))}
@@ -122,13 +127,13 @@ export default function HuntPage({ db }: { db: Db }) {
 
       <section className="card p-3">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-base font-bold">📕 {dexInfo.short} Pokédex</h2>
+          <h2 className="font-display text-base font-bold">📕 {dex === 'all' ? 'All three Pokédexes' : `${dexName} Pokédex`}</h2>
           <span className="text-sm tabular-nums"><b className="text-lg font-black">{registered}</b><span className="muted"> / {inDex.length}</span></span>
         </div>
-        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="progressbar" aria-valuemin={0} aria-valuemax={inDex.length} aria-valuenow={registered} aria-label={`${dexInfo.short} Pokédex caught`}>
+        <div className="mt-1.5 h-2.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="progressbar" aria-valuemin={0} aria-valuemax={inDex.length} aria-valuenow={registered} aria-label={`${dexName} Pokédex caught`}>
           <div className="h-full rounded-full bg-scarlet-600 transition-[width]" style={{ width: `${(registered / inDex.length) * 100}%` }} />
         </div>
-        <p className="mt-1.5 text-xs muted">{registered === inDex.length ? `Complete — every ${dexInfo.short} entry caught! 🎉` : `${inDex.length - registered} to go. Tap a way to get them to filter:`}</p>
+        <p className="mt-1.5 text-xs muted">{registered === inDex.length ? `Complete — every ${dex === 'all' ? '' : `${dexName} `}entry caught! 🎉` : `${inDex.length - registered} to go. Tap a way to get them to filter:`}</p>
         <div className="mt-1.5 grid grid-cols-4 gap-1.5">
           {METHOD_ORDER.map((m) => (
             <button key={m} className="chip flex-col !gap-0 !rounded-xl !py-1.5" aria-pressed={st.how === m} onClick={() => set({ how: st.how === m ? null : m })}>
@@ -141,7 +146,7 @@ export default function HuntPage({ db }: { db: Db }) {
 
       <p className="text-xs muted">
         <b style={{ color: 'var(--text)' }}>{shownSpecies}</b> Pokémon{st.how ? ` (${METHOD[st.how].label.toLowerCase()})` : ''}{st.time != null ? ` ${st.time === 3 ? 'at night' : `in the ${TIME_LABEL[st.time].toLowerCase()}`}` : ''}, sorted by {sort.id === 'odds' || sort.id === 'dex' ? sort.label.toLowerCase() : sort.label}.
-        {' '}Every {dexInfo.short} dex entry with the easiest way to get it in Scarlet{dlc ? ' (with the DLC: Paldea, Kitakami and Blueberry Academy)' : '’s base game'}: catch it, evolve it, trade for Violet-only ones on a link code, or a gift / one-time encounter.
+        {' '}{dex === 'all' ? 'Every Pokémon in the Paldea, Kitakami and Blueberry dexes (once each)' : `Every ${dexName} dex entry`} with the easiest way to get it in Scarlet{dlc ? ' (with the DLC: Paldea, Kitakami and Blueberry Academy)' : '’s base game'}: catch it, evolve it, trade for Violet-only ones on a link code, or a gift / one-time encounter.
         {' '}<Link to="/trades" className="font-semibold text-scarlet-600 underline">All link codes</Link>
       </p>
 
@@ -150,7 +155,7 @@ export default function HuntPage({ db }: { db: Db }) {
       {st.targetsOnly && !list.length && <p className="py-6 text-center text-sm muted">{wanted.length ? 'All your targets are caught — nice! Turn off “Not caught yet” to see them again.' : 'No targets yet. Tap ☆ on any Pokémon below (or on its page) to add it.'}</p>}
 
       <ul className="space-y-1.5">
-        {list.map((h) => <HuntRow key={h.form.slug} db={db} h={h} sortKey={st.sort} sortShort={sort.short} time={st.time} shiny={shiny} />)}
+        {list.map((h) => <HuntRow key={h.form.slug} db={db} h={h} showDex={dex === 'all'} sortKey={st.sort} sortShort={sort.short} time={st.time} shiny={shiny} />)}
       </ul>
       {!list.length && <p className="py-10 text-center text-sm muted">{st.notCaught ? 'Nothing left with these filters — nice work!' : 'No Pokémon match these filters.'}</p>}
     </div>
@@ -166,7 +171,7 @@ function placeOf(sp: Spot): string {
   return sub ? `${loc} · ${sub}` : loc
 }
 
-function HuntRow({ db, h, sortKey, sortShort, time, shiny }: { db: Db; h: HuntEntry; sortKey: SortKey; sortShort: string; time: number | null; shiny: boolean }) {
+function HuntRow({ db, h, showDex, sortKey, sortShort, time, shiny }: { db: Db; h: HuntEntry; showDex: boolean; sortKey: SortKey; sortShort: string; time: number | null; shiny: boolean }) {
   const { species: s, form: f } = h
   // best spot for the chosen time (fixed spots always count)
   const spots = time == null ? h.spots : h.spots.filter((sp) => sp.kind === 'fixed' || sp.w.p[time] > 0)
@@ -182,7 +187,7 @@ function HuntRow({ db, h, sortKey, sortShort, time, shiny }: { db: Db; h: HuntEn
      <div className="flex items-stretch gap-2">
       <Link to={`/p/${s.slug}${f.default ? '' : `/${f.slug}`}`} className="flex min-w-0 flex-1 gap-2">
         <span className="flex w-12 shrink-0 flex-col items-center">
-          <span className="text-[10px] font-bold tabular-nums muted" title="Dex number">#{pad(h.dexNo)}</span>
+          <span className="whitespace-nowrap text-[10px] font-bold tabular-nums muted" title={`${DEXES.find((d) => d.id === h.dexOf)!.short} dex number`}>{showDex ? `${h.dexOf.charAt(0).toUpperCase()}-` : '#'}{pad(h.dexNo)}</span>
           <Img src={thumb(f, shiny)} alt="" size={48} className="h-12 w-12 object-contain" />
         </span>
         <span className="min-w-0 flex-1">
