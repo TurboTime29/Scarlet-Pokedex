@@ -323,3 +323,30 @@ describe('encounter power food', () => {
   })
 })
 
+describe('hunt list with the DLC', () => {
+  const db = loadDb()
+  const enc = JSON.parse(readFileSync(new URL('../../public/data/encounters.json', import.meta.url), 'utf-8'))
+  it('covers every entry of all three dexes, each with exactly one way to get it', () => {
+    for (const dex of ['paldea', 'kitakami', 'blueberry'] as const) {
+      const hunt = buildHunt(db, enc, { dex, dlc: true })
+      const have = new Set(hunt.map((h) => h.species.slug))
+      expect(db.dexes[dex].filter((s) => !have.has(s)), dex).toEqual([])
+      expect(hunt).toHaveLength(db.dexes[dex].length)
+      expect(hunt.every((h) => h.dexNo === h.species.dex[dex])).toBe(true)
+    }
+  })
+  it('uses the form each dex shows, and DLC spots only with the DLC', () => {
+    const kitakami = buildHunt(db, enc, { dex: 'kitakami', dlc: true })
+    expect(kitakami.find((h) => h.species.slug === 'wooper')?.form.slug).toBe('wooper')
+    expect(kitakami.find((h) => h.species.slug === 'wooper')?.dexNo).toBe(5)
+    const where = (h: { spots: { kind: string; w?: { r: string }; x?: { r: string } }[] }) => h.spots.map((sp) => (sp.kind === 'wild' ? sp.w!.r : sp.x!.r))
+    const base = buildHunt(db, enc)
+    expect(base.flatMap(where).every((r) => r === 'paldea')).toBe(true)
+    expect(buildHunt(db, enc, { dex: 'paldea', dlc: true }).flatMap(where).some((r) => r !== 'paldea')).toBe(true)
+  })
+  it('lists the event-only Paradox Pokémon as special, not missing', () => {
+    const bb = buildHunt(db, enc, { dex: 'blueberry', dlc: true })
+    expect(bb.find((h) => h.species.slug === 'walking-wake')?.via).toMatchObject({ kind: 'special', group: 'Event or Pokémon HOME only' })
+  })
+})
+
